@@ -6,6 +6,7 @@ import { Terminal, Copy, Check, Music2, ExternalLink, SlidersHorizontal, Radio }
 
 export default function StudioPage() {
     const [username, setUsername] = useState('Bizr86');
+    const [debouncedUsername, setDebouncedUsername] = useState('Bizr86');
     const [selectedTheme, setSelectedTheme] = useState('synthwave');
     const [showBorder, setShowBorder] = useState(true);
     const [origin, setOrigin] = useState('');
@@ -15,8 +16,15 @@ export default function StudioPage() {
         setOrigin(window.location.origin);
     }, []);
 
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedUsername(username.trim() || 'Bizr86');
+        }, 400);
+        return () => clearTimeout(timer);
+    }, [username]);
+
     const queryParams = new URLSearchParams({
-        user: username.trim() || 'Bizr86',
+        user: debouncedUsername,
         theme: selectedTheme,
         border: showBorder ? 'true' : 'false',
     }).toString();
@@ -33,7 +41,7 @@ export default function StudioPage() {
       </a>
     </td>
     <td width="50%" align="center" valign="top" style="border: none;">
-      <a href="https://www.last.fm/user/${encodeURIComponent(username.trim())}/library/albums" target="_blank" rel="noopener noreferrer">
+      <a href="https://open.spotify.com" target="_blank" rel="noopener noreferrer">
         <img src="${albumsUrl}" alt="Top Albums" width="100%" style="max-width: 256px;" />
       </a>
     </td>
@@ -84,14 +92,17 @@ export default function StudioPage() {
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-xs font-medium text-zinc-400">Last.fm Username</label>
+                            <label className="text-xs font-medium text-zinc-400">Spotify Username (URL Label)</label>
                             <input
                                 type="text"
                                 value={username}
                                 onChange={(e) => setUsername(e.target.value)}
-                                placeholder="Last.fm username..."
+                                placeholder="Spotify username..."
                                 className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3.5 py-2 text-sm text-zinc-100 font-mono focus:outline-none focus:border-zinc-400 transition"
                             />
+                            <p className="text-[11px] text-zinc-500">
+                                Data diambil dari akun Spotify pada <code className="text-zinc-400">SPOTIFY_REFRESH_TOKEN</code>, bukan dari username ini.
+                            </p>
                         </div>
 
                         <div className="space-y-2.5">

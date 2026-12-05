@@ -257,7 +257,11 @@ export function renderNowPlayingSvg(track: TrackItem, themeName = 'synthwave', s
     const safeTitle = escapeXml(truncate(track.title, 42));
     const safeArtist = escapeXml(truncate(track.artist, 45));
 
-    const badgeText = track.isPlaying ? 'NOW STREAMING ON SPOTIFY' : `LAST STREAMED • ${track.timeAgo.toUpperCase()}`;
+    const badgeText = track.isPlaying
+        ? 'NOW STREAMING ON SPOTIFY'
+        : track.timeAgo === 'NOT PLAYING'
+            ? 'NOT PLAYING ON SPOTIFY'
+            : `LAST STREAMED • ${track.timeAgo.toUpperCase()}`;
     const badgeColor = track.isPlaying ? t.accent : t.time;
     const equalizerColor = track.isPlaying ? t.accent : t.divider;
 
