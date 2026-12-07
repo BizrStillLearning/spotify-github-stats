@@ -105,12 +105,16 @@ async function fetchHtml(url: string): Promise<{ html: string | null; status: nu
             cache: 'no-store',
         });
         if (!res.ok) {
-            console.error(`[LastFM Scrape] Failed ${url}: ${res.status} ${res.statusText}`);
+            console.error('[LastFM Scrape] Failed request', {
+                url,
+                status: res.status,
+                statusText: res.statusText,
+            });
             return { html: null, status: res.status };
         }
         return { html: await res.text(), status: res.status };
     } catch (err) {
-        console.error(`[LastFM Scrape] Error fetching ${url}:`, err);
+        console.error('[LastFM Scrape] Error fetching request', { url, err });
         return { html: null, status: 0 };
     }
 }
