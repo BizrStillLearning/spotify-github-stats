@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRecentTracks } from '../../lib/spotify';
+import { getRecentTracks } from '../../lib/lastfm';
 import { renderSvg } from '../../lib/render';
 
 export const dynamic = 'force-dynamic';
@@ -7,25 +7,17 @@ export const revalidate = 0;
 
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
-    const user = searchParams.get('user') || process.env.LASTFM_USERNAME;
+    const user = searchParams.get('user');
     const theme = searchParams.get('theme') || 'synthwave';
     const showBorder = searchParams.get('border') !== 'false';
-    const apiKey = process.env.LASTFM_API_KEY;
 
-    if (!apiKey) {
-        return new NextResponse('Server Error: Missing LASTFM_API_KEY', { status: 500 });
-    }
-    if (!user) {
-        return new NextResponse('Missing parameter ?user=', { status: 400 });
-    }
-
-    const tracks = await getRecentTracks(apiKey, user, 8);
+    const tracks = await getRecentTracks(user, 5);
     const svg = renderSvg(tracks, theme, showBorder);
 
     return new NextResponse(svg, {
         headers: {
             'Content-Type': 'image/svg+xml; charset=utf-8',
-            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=15',
+            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=30',
         },
     });
 }

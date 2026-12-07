@@ -8,7 +8,8 @@ const REDIRECT_URI = `http://127.0.0.1:${PORT}/callback`;
 const SCOPES = [
     'user-read-currently-playing',
     'user-read-playback-state',
-    'user-read-recently-played'
+    'user-read-recently-played',
+    'user-top-read'
 ].join(' ');
 
 const rl = readline.createInterface({ input, output });
@@ -28,7 +29,8 @@ const authUrl =
         response_type: 'code',
         client_id: clientId,
         scope: SCOPES,
-        redirect_uri: REDIRECT_URI
+        redirect_uri: REDIRECT_URI,
+        show_dialog: 'true'
     }).toString();
 
 const server = http.createServer(async (req, res) => {

@@ -6,6 +6,7 @@ import { Terminal, Copy, Check, Music2, ExternalLink, SlidersHorizontal, Radio }
 
 export default function StudioPage() {
     const [username, setUsername] = useState('Bizr86');
+    const [debouncedUsername, setDebouncedUsername] = useState('Bizr86');
     const [selectedTheme, setSelectedTheme] = useState('synthwave');
     const [showBorder, setShowBorder] = useState(true);
     const [origin, setOrigin] = useState('');
@@ -15,8 +16,15 @@ export default function StudioPage() {
         setOrigin(window.location.origin);
     }, []);
 
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedUsername(username.trim() || 'Bizr86');
+        }, 400);
+        return () => clearTimeout(timer);
+    }, [username]);
+
     const queryParams = new URLSearchParams({
-        user: username.trim() || 'Bizr86',
+        user: debouncedUsername,
         theme: selectedTheme,
         border: showBorder ? 'true' : 'false',
     }).toString();
@@ -28,12 +36,12 @@ export default function StudioPage() {
     const markdownSnippet = `<table border="0" style="border: none;">
   <tr>
     <td width="50%" align="center" valign="top" style="border: none;">
-      <a href="https://open.spotify.com" target="_blank" rel="noopener noreferrer">
+      <a href="https://www.last.fm/user/${encodeURIComponent(debouncedUsername)}" target="_blank" rel="noopener noreferrer">
         <img src="${recentUrl}" alt="Recently Played" width="100%" style="max-width: 420px;" />
       </a>
     </td>
     <td width="50%" align="center" valign="top" style="border: none;">
-      <a href="https://www.last.fm/user/${encodeURIComponent(username.trim())}/library/albums" target="_blank" rel="noopener noreferrer">
+      <a href="https://www.last.fm/user/${encodeURIComponent(debouncedUsername)}/library/albums" target="_blank" rel="noopener noreferrer">
         <img src="${albumsUrl}" alt="Top Albums" width="100%" style="max-width: 256px;" />
       </a>
     </td>
@@ -41,7 +49,7 @@ export default function StudioPage() {
 </table>
 
 <div align="center">
-  <a href="https://open.spotify.com" target="_blank" rel="noopener noreferrer">
+  <a href="https://www.last.fm/user/${encodeURIComponent(debouncedUsername)}" target="_blank" rel="noopener noreferrer">
     <img src="${nowPlayingUrl}" alt="Now Playing" width="100%" style="max-width: 688px;" />
   </a>
 </div>`;
@@ -92,6 +100,9 @@ export default function StudioPage() {
                                 placeholder="Last.fm username..."
                                 className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3.5 py-2 text-sm text-zinc-100 font-mono focus:outline-none focus:border-zinc-400 transition"
                             />
+                            <p className="text-[11px] text-zinc-500">
+                                Mengambil scrobble &amp; top albums langsung dari profil publik Last.fm (tanpa API key).
+                            </p>
                         </div>
 
                         <div className="space-y-2.5">

@@ -1,4 +1,4 @@
-import { TrackItem, AlbumItem } from './spotify';
+import { TrackItem, AlbumItem } from './lastfm';
 import { escapeXml, truncate } from './sanitize';
 
 export interface ThemeColors {
@@ -166,7 +166,7 @@ export function renderSvg(tracks: TrackItem[], themeName = 'synthwave', showBord
         <rect x="${paddingX}" y="${y + 6}" width="32" height="32" rx="5" fill="none" stroke="${t.border}" stroke-width="1" />
         <text x="${paddingX + 42}" y="${y + 20}" class="track-title">${safeTitle}</text>
         <text x="${paddingX + 42}" y="${y + 33}" class="track-artist">${safeArtist}</text>
-        <text x="${width - paddingX}" y="${y + 25}" class="track-time" text-anchor="end" fill="${timeColor}">${item.timeAgo}</text>
+        <text x="${width - paddingX}" y="${y + 25}" class="track-time" text-anchor="end" fill="${timeColor}">${escapeXml(item.timeAgo)}</text>
       </g>`;
             })
             .join('');
@@ -257,7 +257,11 @@ export function renderNowPlayingSvg(track: TrackItem, themeName = 'synthwave', s
     const safeTitle = escapeXml(truncate(track.title, 42));
     const safeArtist = escapeXml(truncate(track.artist, 45));
 
-    const badgeText = track.isPlaying ? 'NOW STREAMING ON SPOTIFY' : `LAST STREAMED • ${track.timeAgo.toUpperCase()}`;
+    const badgeText = track.isPlaying
+        ? 'NOW SCROBBLING ON LAST.FM'
+        : track.timeAgo === 'NOT PLAYING'
+            ? 'NOT PLAYING'
+            : `LAST SCROBBLED • ${escapeXml(track.timeAgo.toUpperCase())}`;
     const badgeColor = track.isPlaying ? t.accent : t.time;
     const equalizerColor = track.isPlaying ? t.accent : t.divider;
 

@@ -3,7 +3,7 @@ import './global.css';
 
 export const metadata: Metadata = {
     title: 'Spotify Synthwave Stats Generator',
-    description: 'Generate dynamic GitHub README activity cards for your Spotify and Last.fm scrobbles.',
+    description: 'Generate dynamic GitHub README activity cards for your Last.fm scrobbles.',
 };
 
 export default function RootLayout({
