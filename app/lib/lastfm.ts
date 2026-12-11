@@ -365,7 +365,7 @@ async function scrapeUserTracks(targetUser: string, limit: number): Promise<Trac
     );
 }
 
-export async function getRecentTracks(username?: string | null, limit = 5): Promise<TrackItem[]> {
+export async function getRecentTracks(username?: string | null, limit = 6): Promise<TrackItem[]> {
     const targetUser = resolveUsername(username);
     const cacheKey = targetUser.toLowerCase();
 
@@ -378,8 +378,8 @@ export async function getRecentTracks(username?: string | null, limit = 5): Prom
     if (!pending) {
         pending = loadWithFallback(
             'getrecenttracks',
-            () => apiUserTracks(targetUser, Math.max(limit, 5)),
-            () => scrapeUserTracks(targetUser, Math.max(limit, 5))
+            () => apiUserTracks(targetUser, Math.max(limit, 6)),
+            () => scrapeUserTracks(targetUser, Math.max(limit, 6))
         ).finally(() => {
             inflightTracks.delete(cacheKey);
         });

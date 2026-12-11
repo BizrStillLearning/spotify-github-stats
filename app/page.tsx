@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { THEMES } from './lib/render';
-import { Terminal, Copy, Check, Music2, ExternalLink, SlidersHorizontal, Radio } from 'lucide-react';
+import { Terminal, Copy, Check, Music2, ExternalLink, SlidersHorizontal } from 'lucide-react';
 
 export default function StudioPage() {
     const [username, setUsername] = useState('kaizer86');
@@ -41,7 +41,6 @@ export default function StudioPage() {
 
     const recentUrl = origin ? `${origin}/api/recent?${queryParams}` : '';
     const albumsUrl = origin ? `${origin}/api/top-albums?${queryParams}` : '';
-    const nowPlayingUrl = origin ? `${origin}/api/now-playing?${queryParams}` : '';
     const artistsUrl = origin ? `${origin}/api/top-artists?${queryParams}` : '';
     const artistsProfileUrl = source === 'lastfm'
         ? `https://www.last.fm/user/${encodedUser}/library/artists`
@@ -61,12 +60,6 @@ export default function StudioPage() {
     </td>
   </tr>
 </table>
-
-<div align="center">
-  <a href="${profileUrl}" target="_blank" rel="noopener noreferrer">
-    <img src="${nowPlayingUrl}" alt="Now Playing" width="100%" style="max-width: 688px;" />
-  </a>
-</div>
 
 <div align="center">
   <a href="${artistsProfileUrl}" target="_blank" rel="noopener noreferrer">
@@ -247,18 +240,6 @@ export default function StudioPage() {
                             )}
                         </div>
 
-                        {nowPlayingUrl && (
-                            <div className="w-full flex flex-col items-center gap-2 pt-2 border-t border-zinc-900">
-                <span className="text-[11px] font-mono text-zinc-500 flex items-center gap-1.5 self-start">
-                  <Radio className="w-3 h-3 text-emerald-400" /> Live Stream Widget (Hanya tampil jika ada lagu aktif):
-                </span>
-                                <img
-                                    src={nowPlayingUrl}
-                                    alt="Now Playing"
-                                    className="max-w-[688px] w-full shadow-xl rounded-[14px]"
-                                />
-                            </div>
-                        )}
 
                         {artistsUrl && (
                             <img

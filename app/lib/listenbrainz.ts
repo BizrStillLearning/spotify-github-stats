@@ -20,7 +20,7 @@ const NOW_PLAYING_TTL_MS = 5_000;
 const TRACK_CACHE_TTL_MS = 30_000;
 const STATS_CACHE_TTL_MS = 300_000;
 
-const RECENT_LIMIT = 5;
+const RECENT_LIMIT = 6;
 const TOP_LIMIT = 6;
 /** Listens scanned to build top albums/artists when ListenBrainz has not computed stats yet. */
 const HISTORY_SCAN_COUNT = 1000;
@@ -70,12 +70,23 @@ class ListenBrainzError extends Error {
     }
 }
 
-async function callApi<T>(path: string): Promise<T | null> {
+/** Longest wait we accept for ListenBrainz's rate-limit window (30 requests / 10 s per IP). */
+const MAX_RATE_LIMIT_WAIT_S = 5;
+
+async function callApi<T>(path: string, retry = true): Promise<T | null> {
     const res = await fetch(`${API_BASE}${path}`, {
         headers: { 'User-Agent': 'spotify-github-stats/2.0', Accept: 'application/json' },
         cache: 'no-store',
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
+    // Hosting IPs are shared, so the per-IP limit can be hit by others: wait for the window once.
+    if (res.status === 429 && retry) {
+        const waitS = Number(res.headers.get('X-RateLimit-Reset-In')) || 1;
+        if (waitS <= MAX_RATE_LIMIT_WAIT_S) {
+            await new Promise((resolve) => setTimeout(resolve, waitS * 1000 + 100));
+            return callApi<T>(path, false);
+        }
+    }
     // 204 = stats not computed yet for this range.
     if (res.status === 204) return null;
     if (!res.ok) {
@@ -201,15 +212,39 @@ function rankHistory<T>(listens: LbListen[], keyOf: (l: LbListen) => string | nu
     return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, limit);
 }
 
+/** Remembers stats results, including "not computed yet", so new accounts don't spend 3 requests per view. */
+const statsMemo = new Map<string, { rows: unknown[]; expiresAt: number }>();
+const STATS_MEMO_TTL_MS = 60 * 60 * 1000;
+
 async function firstNonEmptyStats<T>(user: string, kind: 'release-groups' | 'artists', field: string): Promise<T[]> {
-    for (const range of STAT_RANGES) {
-        const data = await callApi<{ payload: Record<string, T[]> }>(
-            `/stats/user/${encodeURIComponent(user)}/${kind}?range=${range}&count=${TOP_LIMIT}`
-        );
-        const rows = data?.payload[field] ?? [];
-        if (rows.length > 0) return rows;
-    }
-    return [];
+    const key = `${user.toLowerCase()}:${kind}`;
+    const memo = statsMemo.get(key);
+    if (memo && memo.expiresAt > Date.now()) return memo.rows as T[];
+
+    const results = await Promise.all(
+        STAT_RANGES.map((range) =>
+            callApi<{ payload: Record<string, T[]> }>(
+                `/stats/user/${encodeURIComponent(user)}/${kind}?range=${range}&count=${TOP_LIMIT}`
+            )
+        )
+    );
+    const rows = results.map((data) => data?.payload[field] ?? []).find((r) => r.length > 0) ?? [];
+    statsMemo.set(key, { rows, expiresAt: Date.now() + STATS_MEMO_TTL_MS });
+    return rows;
+}
+
+/** One history download shared by the top albums and top artists fallbacks. */
+const historyMemo = new Map<string, { listens: Promise<LbListen[]>; expiresAt: number }>();
+
+function fetchHistory(user: string): Promise<LbListen[]> {
+    const key = user.toLowerCase();
+    const memo = historyMemo.get(key);
+    if (memo && memo.expiresAt > Date.now()) return memo.listens;
+
+    const listens = fetchListens(user, HISTORY_SCAN_COUNT);
+    historyMemo.set(key, { listens, expiresAt: Date.now() + STATS_CACHE_TTL_MS });
+    listens.catch(() => historyMemo.delete(key));
+    return listens;
 }
 
 const loadAlbums = createCachedLoader<AlbumItem>('top albums', STATS_CACHE_TTL_MS, async (user) => {
@@ -238,7 +273,7 @@ const loadAlbums = createCachedLoader<AlbumItem>('top albums', STATS_CACHE_TTL_M
 
     // Stats not computed yet (new account): rank albums from the latest listens instead.
     const ranked = rankHistory(
-        await fetchListens(user, HISTORY_SCAN_COUNT),
+        await fetchHistory(user),
         (l) => {
             const album = normalizeText(l.track_metadata.release_name);
             return album ? `${album.toLowerCase()}\u0000${normalizeText(l.track_metadata.artist_name).toLowerCase()}` : null;
@@ -276,7 +311,7 @@ const loadArtists = createCachedLoader<ArtistItem>('top artists', STATS_CACHE_TT
     }
 
     const ranked = rankHistory(
-        await fetchListens(user, HISTORY_SCAN_COUNT),
+        await fetchHistory(user),
         (l) => normalizeText(l.track_metadata.artist_name) || null,
         TOP_LIMIT
     );
@@ -289,7 +324,7 @@ const loadArtists = createCachedLoader<ArtistItem>('top artists', STATS_CACHE_TT
     );
 });
 
-export async function getRecentTracks(username?: string | null, limit = 5): Promise<TrackItem[]> {
+export async function getRecentTracks(username?: string | null, limit = 6): Promise<TrackItem[]> {
     return (await loadRecent(resolveUsername(username))).slice(0, limit);
 }
 

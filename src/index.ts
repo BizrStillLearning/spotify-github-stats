@@ -13,7 +13,7 @@ async function main() {
 
     const tracksPath = path.join(outputDir, 'spotify-stats.svg');
     console.log(`1. Mengambil riwayat trek publik untuk ${username}...`);
-    const tracks = await getRecentTracks(username, 5);
+    const tracks = await getRecentTracks(username, 6);
     console.log(`   -> Berhasil cache ${tracks.length} trek.`);
     const tracksSvg = renderSvg(tracks);
     await fs.writeFile(tracksPath, tracksSvg, 'utf-8');
