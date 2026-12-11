@@ -1,4 +1,4 @@
-import { TrackItem, AlbumItem } from './lastfm';
+import { TrackItem, AlbumItem, ArtistItem } from './lastfm';
 import { escapeXml, truncate } from './sanitize';
 
 export interface ThemeColors {
@@ -275,6 +275,52 @@ export function renderAlbumGridSvg(albums: AlbumItem[], themeName = 'synthwave',
     <text x="0" y="0" class="header-title">TOP ALBUMS</text>
   </g>
   ${albumCards}
+</svg>`;
+}
+
+export function renderTopArtistsSvg(artists: ArtistItem[], themeName = 'synthwave', showBorder = true): string {
+    const t = getTheme(themeName);
+    const width = 688;
+    const height = 188;
+    const padding = 16;
+    const count = 6;
+    const avatar = 72;
+    const colWidth = (width - padding * 2) / count;
+    const top = 50;
+    const borderAttr = showBorder ? `stroke="${t.border}" stroke-width="1"` : `stroke="none"`;
+    const fallback = placeholderCover(t, avatar, avatar / 2);
+
+    const columns = artists.length === 0
+        ? `<text x="${padding}" y="${top + 40}" fill="${t.time}" font-family="${FONT}" font-size="12">No top artists yet.</text>`
+        : artists.slice(0, count).map((artist, idx) => {
+            const cx = padding + colWidth * idx + colWidth / 2;
+            const clipId = `artist-clip-${idx}`;
+            const image = escapeXml(artist.imageBase64 || fallback);
+            return `
+    <g>
+      <defs>
+        <clipPath id="${clipId}"><circle cx="${cx}" cy="${top + avatar / 2}" r="${avatar / 2}" /></clipPath>
+      </defs>
+      <image href="${image}" x="${cx - avatar / 2}" y="${top}" width="${avatar}" height="${avatar}" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice" />
+      <circle cx="${cx}" cy="${top + avatar / 2}" r="${avatar / 2}" fill="none" stroke="${t.border}" stroke-width="1" />
+      <text x="${cx}" y="${top + avatar + 22}" class="artist-name" text-anchor="middle">${escapeXml(truncate(artist.name, 14))}</text>
+      <text x="${cx}" y="${top + avatar + 38}" class="artist-plays" text-anchor="middle">${escapeXml(artist.plays)}</text>
+    </g>`;
+        }).join('');
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" fill="none">
+  <defs>
+    <style>
+      .header-title { font-family: ${FONT}; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; fill: ${t.header}; }
+      .artist-name { font-family: ${FONT}; font-size: 12px; font-weight: 600; fill: ${t.title}; }
+      .artist-plays { font-family: ${FONT}; font-size: 11px; fill: ${t.time}; }
+    </style>
+  </defs>
+  <rect width="${width}" height="${height}" rx="14" fill="${t.bg}" ${borderAttr} />
+  <g transform="translate(${padding}, 26)">
+    <text x="0" y="0" class="header-title">TOP ARTISTS</text>
+  </g>
+  ${columns}
 </svg>`;
 }
 

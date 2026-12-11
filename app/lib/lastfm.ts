@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import { findAlbumCover, findArtistImage, findTrackCover } from './artwork';
 
 export interface TrackItem {
     title: string;
@@ -15,6 +16,13 @@ export interface AlbumItem {
     albumArtBase64: string | null;
     url: string;
     scrobbles?: string;
+}
+
+export interface ArtistItem {
+    name: string;
+    imageBase64: string | null;
+    url: string;
+    plays: string;
 }
 
 const DEFAULT_USERNAME = 'Bizr86';
@@ -54,6 +62,8 @@ const trackCache = new Map<string, CacheEntry<TrackItem[]>>();
 const albumCache = new Map<string, CacheEntry<AlbumItem[]>>();
 const inflightTracks = new Map<string, Promise<TrackItem[]>>();
 const inflightAlbums = new Map<string, Promise<AlbumItem[]>>();
+const artistCache = new Map<string, CacheEntry<ArtistItem[]>>();
+const inflightArtists = new Map<string, Promise<ArtistItem[]>>();
 
 const TRACK_CACHE_TTL_MS = 30_000;
 const ALBUM_CACHE_TTL_MS = 300_000;
@@ -99,6 +109,14 @@ export async function imageToBase64(imageUrl: string | null): Promise<string | n
     } catch {
         return null;
     }
+}
+
+/** Base64 of the primary image, or of the fallback lookup (Deezer) when that is missing or fails. */
+export async function imageWithFallback(
+    primaryUrl: string | null,
+    fallback: () => Promise<string | null>
+): Promise<string | null> {
+    return (await imageToBase64(primaryUrl)) ?? (await imageToBase64(await fallback()));
 }
 
 async function fetchHtml(url: string): Promise<{ html: string | null; status: number }> {
@@ -267,7 +285,11 @@ async function apiUserTracks(targetUser: string, limit: number): Promise<TrackIt
                 title: normalizeText(t.name),
                 artist: normalizeText(t.artist?.['#text'] || t.artist?.name) || 'Unknown Artist',
                 album: normalizeText(t.album?.['#text']),
-                albumArtBase64: await imageToBase64(pickImage(t.image)),
+                albumArtBase64: await imageWithFallback(pickImage(t.image), () =>
+                    t.album?.['#text']
+                        ? findAlbumCover(t.artist?.['#text'] || '', t.album['#text'])
+                        : findTrackCover(t.artist?.['#text'] || '', t.name)
+                ),
                 isPlaying,
                 timeAgo: isPlaying ? 'Playing now' : timeAgoFromUts(t.date?.uts),
             };
@@ -291,7 +313,7 @@ async function apiUserAlbums(targetUser: string, limit: number): Promise<AlbumIt
         albums.map(async (a) => ({
             title: normalizeText(a.name),
             artist: normalizeText(a.artist?.name) || 'Unknown Artist',
-            albumArtBase64: await imageToBase64(pickImage(a.image)),
+            albumArtBase64: await imageWithFallback(pickImage(a.image), () => findAlbumCover(a.artist?.name || '', a.name)),
             url: a.url,
             scrobbles: `${a.playcount} scrobbles`,
         }))
@@ -336,7 +358,7 @@ async function scrapeUserTracks(targetUser: string, limit: number): Promise<Trac
             title: item.title,
             artist: item.artist,
             album: '',
-            albumArtBase64: await imageToBase64(item.coverUrl),
+            albumArtBase64: await imageWithFallback(item.coverUrl, () => findTrackCover(item.artist, item.title)),
             isPlaying: item.isPlaying,
             timeAgo: item.timeAgo,
         }))
@@ -485,7 +507,7 @@ async function scrapeUserAlbums(targetUser: string, limit: number): Promise<Albu
         parsedAlbums.map(async (album) => ({
             title: album.title,
             artist: album.artist,
-            albumArtBase64: await imageToBase64(album.coverUrl),
+            albumArtBase64: await imageWithFallback(album.coverUrl, () => findAlbumCover(album.artist, album.title)),
             url: album.url,
             scrobbles: album.scrobbles,
         }))
@@ -522,5 +544,98 @@ export async function getTopAlbums(username?: string | null, limit = 6): Promise
         return albums.slice(0, limit);
     }
 
+    return (cached?.data ?? []).slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------
+// Top artists (Last.fm). Pictures come from Deezer: Last.fm no longer serves
+// artist images (only a grey star placeholder).
+// ---------------------------------------------------------------------------
+
+interface ApiTopArtist {
+    name: string;
+    playcount: string;
+    url: string;
+}
+
+async function apiUserArtists(targetUser: string, limit: number): Promise<Array<{ name: string; plays: string; url: string }>> {
+    for (const period of ['7day', '1month', 'overall']) {
+        const data = await callApi<{ topartists?: { artist?: ApiTopArtist | ApiTopArtist[] } }>({
+            method: 'user.gettopartists',
+            user: targetUser,
+            period,
+            limit: String(limit),
+        });
+        const artists = toArray(data.topartists?.artist).slice(0, limit);
+        if (artists.length > 0) {
+            return artists.map((a) => ({ name: normalizeText(a.name), plays: `${a.playcount} plays`, url: a.url }));
+        }
+    }
+    return [];
+}
+
+async function scrapeUserArtists(targetUser: string, limit: number): Promise<Array<{ name: string; plays: string; url: string }>> {
+    for (const preset of ['LAST_7_DAYS', 'LAST_30_DAYS', 'ALL']) {
+        const { html, status } = await fetchHtml(
+            `https://www.last.fm/user/${encodeURIComponent(targetUser)}/library/artists?date_preset=${preset}`
+        );
+        if (status === 406 || status === 429) break;
+        if (!html) continue;
+
+        const $ = cheerio.load(html);
+        const artists: Array<{ name: string; plays: string; url: string }> = [];
+        $('.chartlist .chartlist-row').each((_, el) => {
+            if (artists.length >= limit) return false;
+            const row = $(el);
+            const link = row.find('.chartlist-name a').first();
+            const name = normalizeText(link.text());
+            if (!name) return;
+            const href = link.attr('href') || '';
+            artists.push({
+                name,
+                plays: normalizeText(row.find('.chartlist-count-bar-value').first().text()),
+                url: href.startsWith('http') ? href : `https://www.last.fm${href}`,
+            });
+        });
+        if (artists.length > 0) return artists;
+    }
+    return [];
+}
+
+export async function withArtistImages(
+    artists: Array<{ name: string; plays: string; url: string }>
+): Promise<ArtistItem[]> {
+    return Promise.all(
+        artists.map(async (a) => ({
+            name: a.name,
+            plays: a.plays,
+            url: a.url,
+            imageBase64: await imageToBase64(await findArtistImage(a.name)),
+        }))
+    );
+}
+
+export async function getTopArtists(username?: string | null, limit = 6): Promise<ArtistItem[]> {
+    const targetUser = resolveUsername(username);
+    const cacheKey = targetUser.toLowerCase();
+
+    const cached = artistCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.data.slice(0, limit);
+
+    let pending = inflightArtists.get(cacheKey);
+    if (!pending) {
+        pending = loadWithFallback(
+            'gettopartists',
+            async () => withArtistImages(await apiUserArtists(targetUser, Math.max(limit, 6))),
+            async () => withArtistImages(await scrapeUserArtists(targetUser, Math.max(limit, 6)))
+        ).finally(() => inflightArtists.delete(cacheKey));
+        inflightArtists.set(cacheKey, pending);
+    }
+
+    const artists = await pending;
+    if (artists.length > 0) {
+        artistCache.set(cacheKey, { data: artists, expiresAt: Date.now() + ALBUM_CACHE_TTL_MS });
+        return artists.slice(0, limit);
+    }
     return (cached?.data ?? []).slice(0, limit);
 }

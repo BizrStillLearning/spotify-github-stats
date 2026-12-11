@@ -42,6 +42,10 @@ export default function StudioPage() {
     const recentUrl = origin ? `${origin}/api/recent?${queryParams}` : '';
     const albumsUrl = origin ? `${origin}/api/top-albums?${queryParams}` : '';
     const nowPlayingUrl = origin ? `${origin}/api/now-playing?${queryParams}` : '';
+    const artistsUrl = origin ? `${origin}/api/top-artists?${queryParams}` : '';
+    const artistsProfileUrl = source === 'lastfm'
+        ? `https://www.last.fm/user/${encodedUser}/library/artists`
+        : `https://listenbrainz.org/user/${encodedUser}/stats/`;
 
     const markdownSnippet = `<table border="0" style="border: none;">
   <tr>
@@ -61,6 +65,12 @@ export default function StudioPage() {
 <div align="center">
   <a href="${profileUrl}" target="_blank" rel="noopener noreferrer">
     <img src="${nowPlayingUrl}" alt="Now Playing" width="100%" style="max-width: 688px;" />
+  </a>
+</div>
+
+<div align="center">
+  <a href="${artistsProfileUrl}" target="_blank" rel="noopener noreferrer">
+    <img src="${artistsUrl}" alt="Top Artists" width="100%" style="max-width: 688px;" />
   </a>
 </div>`;
 
@@ -248,6 +258,14 @@ export default function StudioPage() {
                                     className="max-w-[688px] w-full shadow-xl rounded-[14px]"
                                 />
                             </div>
+                        )}
+
+                        {artistsUrl && (
+                            <img
+                                src={artistsUrl}
+                                alt="Top Artists"
+                                className="max-w-[688px] w-full shadow-xl rounded-[14px]"
+                            />
                         )}
                     </div>
                 </section>

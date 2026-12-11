@@ -1,23 +1,35 @@
 // ListenBrainz (https://listenbrainz.org) data source.
 // Public listening data is readable without any API key or paid account, and a
 // Spotify account can be linked at https://listenbrainz.org/settings/music-services/details/
+import { findAlbumCover, findTrackCover } from './artwork';
 import {
     AlbumItem,
+    ArtistItem,
     FETCH_TIMEOUT_MS,
     TrackItem,
-    imageToBase64,
+    imageWithFallback,
     normalizeText,
     timeAgoFromUts,
+    withArtistImages,
 } from './lastfm';
 
 const API_BASE = 'https://api.listenbrainz.org/1';
 const DEFAULT_USERNAME = 'kaizer86';
 
+const NOW_PLAYING_TTL_MS = 5_000;
+const TRACK_CACHE_TTL_MS = 30_000;
+const STATS_CACHE_TTL_MS = 300_000;
+
+const RECENT_LIMIT = 5;
+const TOP_LIMIT = 6;
+/** Listens scanned to build top albums/artists when ListenBrainz has not computed stats yet. */
+const HISTORY_SCAN_COUNT = 1000;
+/** ListenBrainz stats ranges, shortest first. */
+const STAT_RANGES = ['week', 'month', 'all_time'];
+
 function resolveUsername(username?: string | null): string {
     return (username || process.env.LISTENBRAINZ_USERNAME || DEFAULT_USERNAME).trim() || DEFAULT_USERNAME;
 }
-const TRACK_CACHE_TTL_MS = 30_000;
-const ALBUM_CACHE_TTL_MS = 300_000;
 
 interface LbTrackMetadata {
     track_name: string;
@@ -29,7 +41,6 @@ interface LbTrackMetadata {
 
 interface LbListen {
     listened_at?: number;
-    playing_now?: boolean;
     track_metadata: LbTrackMetadata;
 }
 
@@ -41,6 +52,14 @@ interface LbReleaseGroup {
     caa_id?: number;
     caa_release_mbid?: string;
 }
+
+interface LbArtist {
+    artist_name: string;
+    artist_mbid?: string;
+    listen_count: number;
+}
+
+type ListensResponse = { payload: { listens: LbListen[] } };
 
 class ListenBrainzError extends Error {
     readonly status: number;
@@ -77,12 +96,17 @@ function coverArtUrl(caaReleaseMbid?: string, caaId?: number, fallbackReleaseMbi
 async function listenToTrack(listen: LbListen, isPlaying: boolean): Promise<TrackItem> {
     const meta = listen.track_metadata;
     const mapping = meta.mbid_mapping;
+    const title = normalizeText(meta.track_name) || 'Unknown Track';
+    const artist = normalizeText(meta.artist_name) || 'Unknown Artist';
+    const album = normalizeText(meta.release_name);
     return {
-        title: normalizeText(meta.track_name) || 'Unknown Track',
-        artist: normalizeText(meta.artist_name) || 'Unknown Artist',
-        album: normalizeText(meta.release_name),
-        albumArtBase64: await imageToBase64(
-            coverArtUrl(mapping?.caa_release_mbid, mapping?.caa_id, mapping?.release_mbid || meta.additional_info?.release_mbid)
+        title,
+        artist,
+        album,
+        // Cover Art Archive first; Deezer when the listen has no MusicBrainz match or no CAA image.
+        albumArtBase64: await imageWithFallback(
+            coverArtUrl(mapping?.caa_release_mbid, mapping?.caa_id, mapping?.release_mbid || meta.additional_info?.release_mbid),
+            () => (album ? findAlbumCover(artist, album) : findTrackCover(artist, title))
         ),
         isPlaying,
         timeAgo: isPlaying ? 'Playing now' : timeAgoFromUts(String(listen.listened_at ?? '')),
@@ -125,58 +149,142 @@ function createCachedLoader<T>(label: string, ttlMs: number, load: (user: string
     };
 }
 
-const RECENT_LIMIT = 5;
-const ALBUM_LIMIT = 6;
+function sameTrack(a: LbListen, b: LbListen): boolean {
+    return (
+        a.track_metadata.track_name === b.track_metadata.track_name &&
+        a.track_metadata.artist_name === b.track_metadata.artist_name
+    );
+}
+
+async function fetchPlayingNow(user: string): Promise<LbListen | null> {
+    const data = await callApi<ListensResponse>(`/user/${encodeURIComponent(user)}/playing-now`).catch(() => null);
+    return data?.payload.listens?.[0] ?? null;
+}
+
+async function fetchListens(user: string, count: number): Promise<LbListen[]> {
+    const data = await callApi<ListensResponse>(`/user/${encodeURIComponent(user)}/listens?count=${count}`);
+    return data?.payload.listens ?? [];
+}
+
+// Now playing: very short cache so the card follows the player almost in real time.
+const loadNowPlaying = createCachedLoader<TrackItem>('playing-now', NOW_PLAYING_TTL_MS, async (user) => {
+    const playing = await fetchPlayingNow(user);
+    if (playing) return [await listenToTrack(playing, true)];
+    const [last] = await fetchListens(user, 1);
+    return last ? [await listenToTrack(last, false)] : [];
+});
 
 const loadRecent = createCachedLoader<TrackItem>('listens', TRACK_CACHE_TTL_MS, async (user) => {
-    const u = encodeURIComponent(user);
-    const [nowData, listenData] = await Promise.all([
-        callApi<{ payload: { listens: LbListen[] } }>(`/user/${u}/playing-now`).catch(() => null),
-        callApi<{ payload: { listens: LbListen[] } }>(`/user/${u}/listens?count=${RECENT_LIMIT}`),
-    ]);
-
-    const playing = nowData?.payload.listens?.[0];
-    const listens = listenData?.payload.listens ?? [];
+    const [playing, listens] = await Promise.all([fetchPlayingNow(user), fetchListens(user, RECENT_LIMIT)]);
 
     const items: Array<Promise<TrackItem>> = [];
     if (playing) items.push(listenToTrack(playing, true));
     for (const listen of listens) {
         if (items.length >= RECENT_LIMIT) break;
         // Skip the history entry that duplicates the track currently playing.
-        if (
-            playing &&
-            items.length === 1 &&
-            listen.track_metadata.track_name === playing.track_metadata.track_name &&
-            listen.track_metadata.artist_name === playing.track_metadata.artist_name
-        ) {
-            continue;
-        }
+        if (playing && items.length === 1 && sameTrack(listen, playing)) continue;
         items.push(listenToTrack(listen, false));
     }
     return Promise.all(items);
 });
 
-const loadAlbums = createCachedLoader<AlbumItem>('release-groups', ALBUM_CACHE_TTL_MS, async (user) => {
-    const u = encodeURIComponent(user);
-    let groups: LbReleaseGroup[] = [];
-    // Stats are computed periodically; short ranges may be empty (HTTP 204).
-    for (const range of ['week', 'month', 'all_time']) {
-        const data = await callApi<{ payload: { release_groups: LbReleaseGroup[] } }>(
-            `/stats/user/${u}/release-groups?range=${range}&count=${ALBUM_LIMIT}`
+/** Group recent history by a key and rank by play count (used before stats exist). */
+function rankHistory<T>(listens: LbListen[], keyOf: (l: LbListen) => string | null, limit: number) {
+    const counts = new Map<string, { count: number; sample: LbListen }>();
+    for (const listen of listens) {
+        const key = keyOf(listen);
+        if (!key) continue;
+        const entry = counts.get(key);
+        if (entry) entry.count += 1;
+        else counts.set(key, { count: 1, sample: listen });
+    }
+    return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, limit);
+}
+
+async function firstNonEmptyStats<T>(user: string, kind: 'release-groups' | 'artists', field: string): Promise<T[]> {
+    for (const range of STAT_RANGES) {
+        const data = await callApi<{ payload: Record<string, T[]> }>(
+            `/stats/user/${encodeURIComponent(user)}/${kind}?range=${range}&count=${TOP_LIMIT}`
         );
-        groups = data?.payload.release_groups ?? [];
-        if (groups.length > 0) break;
+        const rows = data?.payload[field] ?? [];
+        if (rows.length > 0) return rows;
+    }
+    return [];
+}
+
+const loadAlbums = createCachedLoader<AlbumItem>('top albums', STATS_CACHE_TTL_MS, async (user) => {
+    const u = encodeURIComponent(user);
+    const groups = await firstNonEmptyStats<LbReleaseGroup>(user, 'release-groups', 'release_groups');
+
+    if (groups.length > 0) {
+        return Promise.all(
+            groups.slice(0, TOP_LIMIT).map(async (g) => {
+                const title = normalizeText(g.release_group_name);
+                const artist = normalizeText(g.artist_name) || 'Unknown Artist';
+                return {
+                    title,
+                    artist,
+                    albumArtBase64: await imageWithFallback(coverArtUrl(g.caa_release_mbid, g.caa_id), () =>
+                        findAlbumCover(artist, title)
+                    ),
+                    url: g.release_group_mbid
+                        ? `https://listenbrainz.org/album/${g.release_group_mbid}/`
+                        : `https://listenbrainz.org/user/${u}/stats/`,
+                    scrobbles: `${g.listen_count} plays`,
+                };
+            })
+        );
     }
 
+    // Stats not computed yet (new account): rank albums from the latest listens instead.
+    const ranked = rankHistory(
+        await fetchListens(user, HISTORY_SCAN_COUNT),
+        (l) => {
+            const album = normalizeText(l.track_metadata.release_name);
+            return album ? `${album.toLowerCase()}\u0000${normalizeText(l.track_metadata.artist_name).toLowerCase()}` : null;
+        },
+        TOP_LIMIT
+    );
     return Promise.all(
-        groups.slice(0, ALBUM_LIMIT).map(async (g) => ({
-            title: normalizeText(g.release_group_name),
-            artist: normalizeText(g.artist_name) || 'Unknown Artist',
-            albumArtBase64: await imageToBase64(coverArtUrl(g.caa_release_mbid, g.caa_id)),
-            url: g.release_group_mbid
-                ? `https://listenbrainz.org/album/${g.release_group_mbid}/`
-                : `https://listenbrainz.org/user/${u}/stats/`,
-            scrobbles: `${g.listen_count} plays`,
+        ranked.map(async ({ count, sample }) => {
+            const track = await listenToTrack(sample, false);
+            return {
+                title: track.album,
+                artist: track.artist,
+                albumArtBase64: track.albumArtBase64,
+                url: `https://listenbrainz.org/user/${u}/stats/`,
+                scrobbles: `${count} plays`,
+            };
+        })
+    );
+});
+
+const loadArtists = createCachedLoader<ArtistItem>('top artists', STATS_CACHE_TTL_MS, async (user) => {
+    const u = encodeURIComponent(user);
+    const artists = await firstNonEmptyStats<LbArtist>(user, 'artists', 'artists');
+
+    if (artists.length > 0) {
+        return withArtistImages(
+            artists.slice(0, TOP_LIMIT).map((a) => ({
+                name: normalizeText(a.artist_name),
+                plays: `${a.listen_count} plays`,
+                url: a.artist_mbid
+                    ? `https://listenbrainz.org/artist/${a.artist_mbid}/`
+                    : `https://listenbrainz.org/user/${u}/stats/`,
+            }))
+        );
+    }
+
+    const ranked = rankHistory(
+        await fetchListens(user, HISTORY_SCAN_COUNT),
+        (l) => normalizeText(l.track_metadata.artist_name) || null,
+        TOP_LIMIT
+    );
+    return withArtistImages(
+        ranked.map(({ count, sample }) => ({
+            name: normalizeText(sample.track_metadata.artist_name),
+            plays: `${count} plays`,
+            url: `https://listenbrainz.org/user/${u}/stats/`,
         }))
     );
 });
@@ -186,7 +294,7 @@ export async function getRecentTracks(username?: string | null, limit = 5): Prom
 }
 
 export async function getNowPlaying(username?: string | null): Promise<TrackItem> {
-    const [track] = await getRecentTracks(username, 1);
+    const [track] = await loadNowPlaying(resolveUsername(username));
     return (
         track || {
             title: 'Not Playing',
@@ -201,4 +309,8 @@ export async function getNowPlaying(username?: string | null): Promise<TrackItem
 
 export async function getTopAlbums(username?: string | null, limit = 6): Promise<AlbumItem[]> {
     return (await loadAlbums(resolveUsername(username))).slice(0, limit);
+}
+
+export async function getTopArtists(username?: string | null, limit = 6): Promise<ArtistItem[]> {
+    return (await loadArtists(resolveUsername(username))).slice(0, limit);
 }

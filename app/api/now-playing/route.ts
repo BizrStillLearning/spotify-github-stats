@@ -5,7 +5,8 @@ import { renderNowPlayingSvg, renderErrorSvg } from '../../lib/render';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-const CACHE_CONTROL = 'public, s-maxage=30, stale-while-revalidate=30';
+// No caching: GitHub Camo and the CDN refetch on every view so the card follows the player.
+const CACHE_CONTROL = 'no-cache, no-store, must-revalidate, max-age=0';
 
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
