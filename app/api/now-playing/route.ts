@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getNowPlaying } from '../../lib/lastfm';
+import { SOURCE_LABELS, getProvider, resolveSource } from '../../lib/music';
 import { renderNowPlayingSvg, renderErrorSvg } from '../../lib/render';
 
 export const dynamic = 'force-dynamic';
@@ -12,14 +12,15 @@ export async function GET(request: NextRequest) {
     const user = searchParams.get('user');
     const theme = searchParams.get('theme') || 'synthwave';
     const showBorder = searchParams.get('border') !== 'false';
+    const source = resolveSource(searchParams.get('source'));
 
     let svg: string;
     try {
-        const currentTrack = await getNowPlaying(user);
-        svg = renderNowPlayingSvg(currentTrack, theme, showBorder);
+        const currentTrack = await getProvider(source).getNowPlaying(user);
+        svg = renderNowPlayingSvg(currentTrack, theme, showBorder, SOURCE_LABELS[source]);
     } catch (err) {
         console.error('[now-playing] render failed:', err);
-        svg = renderErrorSvg('Not Playing — Last.fm is unavailable right now.', theme, showBorder, 688, 84);
+        svg = renderErrorSvg('Not Playing — music data is unavailable right now.', theme, showBorder, 688, 84, SOURCE_LABELS[source]);
     }
 
     return new NextResponse(svg, {

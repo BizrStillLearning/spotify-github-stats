@@ -22,7 +22,7 @@ const DEFAULT_USERNAME = 'Bizr86';
 const USER_AGENT =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-const FETCH_TIMEOUT_MS = 8_000;
+export const FETCH_TIMEOUT_MS = 8_000;
 
 const SCRAPE_HEADERS: HeadersInit = {
     'User-Agent': USER_AGENT,
@@ -58,11 +58,11 @@ const inflightAlbums = new Map<string, Promise<AlbumItem[]>>();
 const TRACK_CACHE_TTL_MS = 30_000;
 const ALBUM_CACHE_TTL_MS = 300_000;
 
-function resolveUsername(username?: string | null): string {
+export function resolveUsername(username?: string | null): string {
     return (username || process.env.LASTFM_USERNAME || DEFAULT_USERNAME).trim() || DEFAULT_USERNAME;
 }
 
-function normalizeText(value?: string): string {
+export function normalizeText(value?: string): string {
     return (value || '').replace(/\s+/g, ' ').trim();
 }
 
@@ -83,7 +83,7 @@ function upgradeLastFmImageUrl(rawUrl?: string): string | null {
     return trimmed;
 }
 
-async function imageToBase64(imageUrl: string | null): Promise<string | null> {
+export async function imageToBase64(imageUrl: string | null): Promise<string | null> {
     if (!imageUrl) return null;
     try {
         const response = await fetch(imageUrl, {
@@ -235,7 +235,7 @@ function pickImage(images?: ApiImage[]): string | null {
     return upgradeLastFmImageUrl(bySize('extralarge') || bySize('large') || bySize('medium') || images[images.length - 1]['#text']);
 }
 
-function timeAgoFromUts(uts?: string): string {
+export function timeAgoFromUts(uts?: string): string {
     const ts = Number(uts);
     if (!ts) return 'Recently';
     const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);

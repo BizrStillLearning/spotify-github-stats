@@ -9,6 +9,7 @@ export default function StudioPage() {
     const [debouncedUsername, setDebouncedUsername] = useState('Bizr86');
     const [selectedTheme, setSelectedTheme] = useState('synthwave');
     const [showBorder, setShowBorder] = useState(true);
+    const [source, setSource] = useState<'listenbrainz' | 'lastfm'>('listenbrainz');
     const [origin, setOrigin] = useState('');
     const [copied, setCopied] = useState(false);
 
@@ -27,7 +28,16 @@ export default function StudioPage() {
         user: debouncedUsername,
         theme: selectedTheme,
         border: showBorder ? 'true' : 'false',
+        source,
     }).toString();
+
+    const encodedUser = encodeURIComponent(debouncedUsername);
+    const profileUrl = source === 'lastfm'
+        ? `https://www.last.fm/user/${encodedUser}`
+        : `https://listenbrainz.org/user/${encodedUser}/`;
+    const albumsProfileUrl = source === 'lastfm'
+        ? `https://www.last.fm/user/${encodedUser}/library/albums`
+        : `https://listenbrainz.org/user/${encodedUser}/stats/`;
 
     const recentUrl = origin ? `${origin}/api/recent?${queryParams}` : '';
     const albumsUrl = origin ? `${origin}/api/top-albums?${queryParams}` : '';
@@ -36,12 +46,12 @@ export default function StudioPage() {
     const markdownSnippet = `<table border="0" style="border: none;">
   <tr>
     <td width="50%" align="center" valign="top" style="border: none;">
-      <a href="https://www.last.fm/user/${encodeURIComponent(debouncedUsername)}" target="_blank" rel="noopener noreferrer">
+      <a href="${profileUrl}" target="_blank" rel="noopener noreferrer">
         <img src="${recentUrl}" alt="Recently Played" width="100%" style="max-width: 420px;" />
       </a>
     </td>
     <td width="50%" align="center" valign="top" style="border: none;">
-      <a href="https://www.last.fm/user/${encodeURIComponent(debouncedUsername)}/library/albums" target="_blank" rel="noopener noreferrer">
+      <a href="${albumsProfileUrl}" target="_blank" rel="noopener noreferrer">
         <img src="${albumsUrl}" alt="Top Albums" width="100%" style="max-width: 256px;" />
       </a>
     </td>
@@ -49,7 +59,7 @@ export default function StudioPage() {
 </table>
 
 <div align="center">
-  <a href="https://www.last.fm/user/${encodeURIComponent(debouncedUsername)}" target="_blank" rel="noopener noreferrer">
+  <a href="${profileUrl}" target="_blank" rel="noopener noreferrer">
     <img src="${nowPlayingUrl}" alt="Now Playing" width="100%" style="max-width: 688px;" />
   </a>
 </div>`;
@@ -92,16 +102,43 @@ export default function StudioPage() {
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-xs font-medium text-zinc-400">Last.fm Username</label>
+                            <label className="text-xs font-medium text-zinc-400">Data Source</label>
+                            <div className="grid grid-cols-2 gap-2">
+                                {([
+                                    ['listenbrainz', 'ListenBrainz'],
+                                    ['lastfm', 'Last.fm'],
+                                ] as const).map(([value, label]) => (
+                                    <button
+                                        key={value}
+                                        type="button"
+                                        onClick={() => setSource(value)}
+                                        className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                                            source === value
+                                                ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                                                : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                                        }`}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <label className="text-xs font-medium text-zinc-400">
+                                {source === 'lastfm' ? 'Last.fm Username' : 'ListenBrainz Username'}
+                            </label>
                             <input
                                 type="text"
                                 value={username}
                                 onChange={(e) => setUsername(e.target.value)}
-                                placeholder="Last.fm username..."
+                                placeholder={source === 'lastfm' ? 'Last.fm username...' : 'ListenBrainz username...'}
                                 className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3.5 py-2 text-sm text-zinc-100 font-mono focus:outline-none focus:border-zinc-400 transition"
                             />
                             <p className="text-[11px] text-zinc-500">
-                                Mengambil scrobble &amp; top albums langsung dari profil publik Last.fm (tanpa API key).
+                                {source === 'lastfm'
+                                    ? 'Butuh LASTFM_API_KEY di server; tanpa key memakai scraping yang sering diblokir (406).'
+                                    : 'Tanpa API key. Hubungkan Spotify di ListenBrainz → Settings → Music services.'}
                             </p>
                         </div>
 

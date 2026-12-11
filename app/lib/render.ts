@@ -154,13 +154,14 @@ export function renderErrorSvg(
     themeName = 'synthwave',
     showBorder = true,
     width = 420,
-    height = 120
+    height = 120,
+    sourceLabel = 'LAST.FM'
 ): string {
     const t = getTheme(themeName);
     const borderAttr = showBorder ? `stroke="${t.border}" stroke-width="1"` : `stroke="none"`;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" fill="none">
   <rect width="${width}" height="${height}" rx="14" fill="${t.bg}" ${borderAttr} />
-  <text x="16" y="30" font-family="${FONT}" font-size="12" font-weight="700" letter-spacing="0.05em" fill="${t.header}">LAST.FM</text>
+  <text x="16" y="30" font-family="${FONT}" font-size="12" font-weight="700" letter-spacing="0.05em" fill="${t.header}">${escapeXml(sourceLabel)}</text>
   <text x="16" y="${Math.round(height / 2) + 10}" font-family="${FONT}" font-size="12" fill="${t.time}">${escapeXml(truncate(message, 60))}</text>
 </svg>`;
 }
@@ -277,7 +278,12 @@ export function renderAlbumGridSvg(albums: AlbumItem[], themeName = 'synthwave',
 </svg>`;
 }
 
-export function renderNowPlayingSvg(track: TrackItem, themeName = 'synthwave', showBorder = true): string {
+export function renderNowPlayingSvg(
+    track: TrackItem,
+    themeName = 'synthwave',
+    showBorder = true,
+    sourceLabel = 'LAST.FM'
+): string {
     const t = getTheme(themeName);
     const width = 688;
     const height = 84;
@@ -290,7 +296,7 @@ export function renderNowPlayingSvg(track: TrackItem, themeName = 'synthwave', s
     const safeArtist = escapeXml(truncate(track.artist, 45));
 
     const badgeText = track.isPlaying
-        ? 'NOW SCROBBLING ON LAST.FM'
+        ? `NOW SCROBBLING ON ${escapeXml(sourceLabel)}`
         : track.timeAgo === 'NOT PLAYING'
             ? 'NOT PLAYING'
             : `LAST SCROBBLED • ${escapeXml(track.timeAgo.toUpperCase())}`;

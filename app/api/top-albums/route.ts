@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getTopAlbums } from '../../lib/lastfm';
+import { SOURCE_LABELS, getProvider, resolveSource } from '../../lib/music';
 import { renderAlbumGridSvg, renderErrorSvg } from '../../lib/render';
 
 export const dynamic = 'force-dynamic';
@@ -12,14 +12,15 @@ export async function GET(request: NextRequest) {
     const user = searchParams.get('user');
     const theme = searchParams.get('theme') || 'synthwave';
     const showBorder = searchParams.get('border') !== 'false';
+    const source = resolveSource(searchParams.get('source'));
 
     let svg: string;
     try {
-        const albums = await getTopAlbums(user, 6);
+        const albums = await getProvider(source).getTopAlbums(user, 6);
         svg = renderAlbumGridSvg(albums, theme, showBorder);
     } catch (err) {
         console.error('[top-albums] render failed:', err);
-        svg = renderErrorSvg('Top albums are unavailable right now.', theme, showBorder, 254, 428);
+        svg = renderErrorSvg('Top albums are unavailable right now.', theme, showBorder, 254, 428, SOURCE_LABELS[source]);
     }
 
     return new NextResponse(svg, {
