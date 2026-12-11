@@ -7,11 +7,15 @@ import {
     TrackItem,
     imageToBase64,
     normalizeText,
-    resolveUsername,
     timeAgoFromUts,
 } from './lastfm';
 
 const API_BASE = 'https://api.listenbrainz.org/1';
+const DEFAULT_USERNAME = 'kaizer86';
+
+function resolveUsername(username?: string | null): string {
+    return (username || process.env.LISTENBRAINZ_USERNAME || DEFAULT_USERNAME).trim() || DEFAULT_USERNAME;
+}
 const TRACK_CACHE_TTL_MS = 30_000;
 const ALBUM_CACHE_TTL_MS = 300_000;
 

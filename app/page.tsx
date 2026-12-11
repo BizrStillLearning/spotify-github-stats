@@ -5,8 +5,8 @@ import { THEMES } from './lib/render';
 import { Terminal, Copy, Check, Music2, ExternalLink, SlidersHorizontal, Radio } from 'lucide-react';
 
 export default function StudioPage() {
-    const [username, setUsername] = useState('Bizr86');
-    const [debouncedUsername, setDebouncedUsername] = useState('Bizr86');
+    const [username, setUsername] = useState('kaizer86');
+    const [debouncedUsername, setDebouncedUsername] = useState('kaizer86');
     const [selectedTheme, setSelectedTheme] = useState('synthwave');
     const [showBorder, setShowBorder] = useState(true);
     const [source, setSource] = useState<'listenbrainz' | 'lastfm'>('listenbrainz');
@@ -19,10 +19,10 @@ export default function StudioPage() {
 
     useEffect(() => {
         const timer = setTimeout(() => {
-            setDebouncedUsername(username.trim() || 'Bizr86');
+            setDebouncedUsername(username.trim() || (source === 'lastfm' ? 'Bizr86' : 'kaizer86'));
         }, 400);
         return () => clearTimeout(timer);
-    }, [username]);
+    }, [username, source]);
 
     const queryParams = new URLSearchParams({
         user: debouncedUsername,
