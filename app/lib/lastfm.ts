@@ -173,6 +173,149 @@ function parseChartlistTracks(html: string, limit: number): Array<{
     return items;
 }
 
+// ---------------------------------------------------------------------------
+// Official Last.fm API (primary source). A free API key from
+// https://www.last.fm/api/account/create is enough — no Pro subscription needed.
+// ---------------------------------------------------------------------------
+
+const API_BASE = 'https://ws.audioscrobbler.com/2.0/';
+
+interface ApiImage { size: string; '#text': string }
+
+interface ApiRecentTrack {
+    name: string;
+    artist: { '#text'?: string; name?: string };
+    album?: { '#text'?: string };
+    image?: ApiImage[];
+    date?: { uts: string; '#text': string };
+    '@attr'?: { nowplaying?: string };
+}
+
+interface ApiTopAlbum {
+    name: string;
+    playcount: string;
+    url: string;
+    artist: { name: string };
+    image?: ApiImage[];
+}
+
+class LastFmApiError extends Error {
+    readonly code: number | string;
+
+    constructor(code: number | string, message: string) {
+        super(`Last.fm API error ${code}: ${message}`);
+        this.code = code;
+    }
+}
+
+function getApiKey(): string | null {
+    return process.env.LASTFM_API_KEY?.trim() || null;
+}
+
+async function callApi<T>(params: Record<string, string>): Promise<T> {
+    const apiKey = getApiKey();
+    if (!apiKey) throw new LastFmApiError('no_key', 'LASTFM_API_KEY is not set');
+
+    const url = `${API_BASE}?${new URLSearchParams({ ...params, api_key: apiKey, format: 'json' })}`;
+    const res = await fetch(url, {
+        headers: { 'User-Agent': 'spotify-github-stats/2.0' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    const body = (await res.json().catch(() => null)) as (T & { error?: number; message?: string }) | null;
+    if (!body) throw new LastFmApiError(res.status, res.statusText || 'invalid JSON');
+    if (body.error) throw new LastFmApiError(body.error, body.message || 'unknown error');
+    if (!res.ok) throw new LastFmApiError(res.status, res.statusText);
+    return body;
+}
+
+function pickImage(images?: ApiImage[]): string | null {
+    if (!images?.length) return null;
+    const bySize = (size: string) => images.find((i) => i.size === size)?.['#text'];
+    return upgradeLastFmImageUrl(bySize('extralarge') || bySize('large') || bySize('medium') || images[images.length - 1]['#text']);
+}
+
+function timeAgoFromUts(uts?: string): string {
+    const ts = Number(uts);
+    if (!ts) return 'Recently';
+    const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+    const units: Array<[number, string]> = [[86400 * 365, 'year'], [86400 * 30, 'month'], [86400 * 7, 'week'], [86400, 'day'], [3600, 'hour'], [60, 'minute']];
+    for (const [sec, name] of units) {
+        const n = Math.floor(diff / sec);
+        if (n >= 1) return `${n} ${name}${n > 1 ? 's' : ''} ago`;
+    }
+    return 'Just now';
+}
+
+function toArray<T>(value: T | T[] | undefined): T[] {
+    if (!value) return [];
+    return Array.isArray(value) ? value : [value];
+}
+
+async function apiUserTracks(targetUser: string, limit: number): Promise<TrackItem[]> {
+    const data = await callApi<{ recenttracks?: { track?: ApiRecentTrack | ApiRecentTrack[] } }>({
+        method: 'user.getrecenttracks',
+        user: targetUser,
+        limit: String(limit),
+    });
+    // When a track is playing, Last.fm returns it in addition to `limit` items.
+    const tracks = toArray(data.recenttracks?.track).slice(0, limit);
+    return Promise.all(
+        tracks.map(async (t) => {
+            const isPlaying = t['@attr']?.nowplaying === 'true';
+            return {
+                title: normalizeText(t.name),
+                artist: normalizeText(t.artist?.['#text'] || t.artist?.name) || 'Unknown Artist',
+                album: normalizeText(t.album?.['#text']),
+                albumArtBase64: await imageToBase64(pickImage(t.image)),
+                isPlaying,
+                timeAgo: isPlaying ? 'Playing now' : timeAgoFromUts(t.date?.uts),
+            };
+        })
+    );
+}
+
+async function apiUserAlbums(targetUser: string, limit: number): Promise<AlbumItem[]> {
+    let albums: ApiTopAlbum[] = [];
+    for (const period of ['7day', '1month', 'overall']) {
+        const data = await callApi<{ topalbums?: { album?: ApiTopAlbum | ApiTopAlbum[] } }>({
+            method: 'user.gettopalbums',
+            user: targetUser,
+            period,
+            limit: String(limit),
+        });
+        albums = toArray(data.topalbums?.album).slice(0, limit);
+        if (albums.length > 0) break;
+    }
+    return Promise.all(
+        albums.map(async (a) => ({
+            title: normalizeText(a.name),
+            artist: normalizeText(a.artist?.name) || 'Unknown Artist',
+            albumArtBase64: await imageToBase64(pickImage(a.image)),
+            url: a.url,
+            scrobbles: `${a.playcount} scrobbles`,
+        }))
+    );
+}
+
+/** API first; HTML scraping only as a fallback when no key is configured or the API fails. */
+async function loadWithFallback<T>(
+    label: string,
+    fromApi: () => Promise<T[]>,
+    fromScrape: () => Promise<T[]>
+): Promise<T[]> {
+    if (getApiKey()) {
+        try {
+            return await fromApi();
+        } catch (err) {
+            console.error(`[LastFM API] ${label} failed, falling back to scraping:`, err instanceof Error ? err.message : err);
+        }
+    } else {
+        console.warn('[LastFM] LASTFM_API_KEY not set — using HTML scraping (often blocked with 406 on hosted servers)');
+    }
+    return fromScrape();
+}
+
 async function scrapeUserTracks(targetUser: string, limit: number): Promise<TrackItem[]> {
     const profileUrl = `https://www.last.fm/user/${encodeURIComponent(targetUser)}`;
     const libraryUrl = `https://www.last.fm/user/${encodeURIComponent(targetUser)}/library`;
@@ -211,7 +354,11 @@ export async function getRecentTracks(username?: string | null, limit = 5): Prom
 
     let pending = inflightTracks.get(cacheKey);
     if (!pending) {
-        pending = scrapeUserTracks(targetUser, Math.max(limit, 5)).finally(() => {
+        pending = loadWithFallback(
+            'getrecenttracks',
+            () => apiUserTracks(targetUser, Math.max(limit, 5)),
+            () => scrapeUserTracks(targetUser, Math.max(limit, 5))
+        ).finally(() => {
             inflightTracks.delete(cacheKey);
         });
         inflightTracks.set(cacheKey, pending);
@@ -356,7 +503,11 @@ export async function getTopAlbums(username?: string | null, limit = 6): Promise
 
     let pending = inflightAlbums.get(cacheKey);
     if (!pending) {
-        pending = scrapeUserAlbums(targetUser, Math.max(limit, 6)).finally(() => {
+        pending = loadWithFallback(
+            'gettopalbums',
+            () => apiUserAlbums(targetUser, Math.max(limit, 6)),
+            () => scrapeUserAlbums(targetUser, Math.max(limit, 6))
+        ).finally(() => {
             inflightAlbums.delete(cacheKey);
         });
         inflightAlbums.set(cacheKey, pending);
