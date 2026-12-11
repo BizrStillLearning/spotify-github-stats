@@ -130,6 +130,41 @@ export function getTheme(themeName?: string): ThemeColors {
     return THEMES[themeName?.toLowerCase() || 'synthwave'] || THEMES.synthwave;
 }
 
+/**
+ * Themed cover placeholder (music note on a card), encoded as a Base64 data URI so it
+ * renders identically everywhere — including behind GitHub Camo — without any external request.
+ */
+function placeholderCover(t: ThemeColors, size: number, radius: number): string {
+    const s = size;
+    const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 24 24">` +
+        `<rect width="24" height="24" rx="${(radius / s) * 24}" fill="${t.cardBg}"/>` +
+        `<path d="M15.5 6.5v7.2a2.3 2.3 0 1 1-1.2-2V8.4l-4.6 1.1v5.4a2.3 2.3 0 1 1-1.2-2V8.5z" fill="${t.border}" opacity="0.75"/>` +
+        `</svg>`;
+    return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+}
+
+const FONT = `-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
+
+/**
+ * Valid, themed SVG card used when anything goes wrong, so GitHub never shows a broken image.
+ */
+export function renderErrorSvg(
+    message: string,
+    themeName = 'synthwave',
+    showBorder = true,
+    width = 420,
+    height = 120
+): string {
+    const t = getTheme(themeName);
+    const borderAttr = showBorder ? `stroke="${t.border}" stroke-width="1"` : `stroke="none"`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" fill="none">
+  <rect width="${width}" height="${height}" rx="14" fill="${t.bg}" ${borderAttr} />
+  <text x="16" y="30" font-family="${FONT}" font-size="12" font-weight="700" letter-spacing="0.05em" fill="${t.header}">LAST.FM</text>
+  <text x="16" y="${Math.round(height / 2) + 10}" font-family="${FONT}" font-size="12" fill="${t.time}">${escapeXml(truncate(message, 60))}</text>
+</svg>`;
+}
+
 export function renderSvg(tracks: TrackItem[], themeName = 'synthwave', showBorder = true): string {
     const t = getTheme(themeName);
     const rowHeight = 44;
@@ -139,8 +174,7 @@ export function renderSvg(tracks: TrackItem[], themeName = 'synthwave', showBord
     const width = 420;
     const totalHeight = 428;
 
-    const fallbackCover =
-        `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="${encodeURIComponent(t.divider)}"><rect width="32" height="32" rx="4"/><circle cx="16" cy="16" r="6" fill="${encodeURIComponent(t.border)}"/></svg>`;
+    const fallbackCover = placeholderCover(t, 32, 5);
 
     const rows = tracks.length === 0
         ? `<text x="${paddingX}" y="${tableTop + 24}" fill="${t.time}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12">No recent tracks recorded.</text>`
@@ -204,8 +238,7 @@ export function renderAlbumGridSvg(albums: AlbumItem[], themeName = 'synthwave',
     const totalWidth = padding * 2 + cols * cardSize + (cols - 1) * gap;
     const totalHeight = 428;
 
-    const fallbackCover =
-        `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="${cardSize}" height="${cardSize}" viewBox="0 0 ${cardSize} ${cardSize}" fill="${encodeURIComponent(t.cardBg)}"><rect width="${cardSize}" height="${cardSize}" rx="8"/><circle cx="${cardSize/2}" cy="${cardSize/2}" r="18" fill="${encodeURIComponent(t.border)}"/></svg>`;
+    const fallbackCover = placeholderCover(t, cardSize, 8);
 
     const albumCards = Array.from({ length: 6 }).map((_, idx) => {
         const album = albums[idx];
@@ -250,8 +283,7 @@ export function renderNowPlayingSvg(track: TrackItem, themeName = 'synthwave', s
     const height = 84;
     const borderAttr = showBorder ? `stroke="${t.border}" stroke-width="1"` : `stroke="none"`;
 
-    const fallbackCover =
-        `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" fill="${encodeURIComponent(t.divider)}"><rect width="52" height="52" rx="8"/></svg>`;
+    const fallbackCover = placeholderCover(t, 52, 8);
 
     const safeCover = escapeXml(track.albumArtBase64 || fallbackCover);
     const safeTitle = escapeXml(truncate(track.title, 42));

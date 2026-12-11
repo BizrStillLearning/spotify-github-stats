@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getNowPlaying } from '../../lib/lastfm';
-import { renderNowPlayingSvg } from '../../lib/render';
+import { renderNowPlayingSvg, renderErrorSvg } from '../../lib/render';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+const CACHE_CONTROL = 'public, s-maxage=30, stale-while-revalidate=30';
 
 export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
@@ -11,13 +13,19 @@ export async function GET(request: NextRequest) {
     const theme = searchParams.get('theme') || 'synthwave';
     const showBorder = searchParams.get('border') !== 'false';
 
-    const currentTrack = await getNowPlaying(user);
-    const svg = renderNowPlayingSvg(currentTrack, theme, showBorder);
+    let svg: string;
+    try {
+        const currentTrack = await getNowPlaying(user);
+        svg = renderNowPlayingSvg(currentTrack, theme, showBorder);
+    } catch (err) {
+        console.error('[now-playing] render failed:', err);
+        svg = renderErrorSvg('Not Playing — Last.fm is unavailable right now.', theme, showBorder, 688, 84);
+    }
 
     return new NextResponse(svg, {
         headers: {
             'Content-Type': 'image/svg+xml; charset=utf-8',
-            'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=30',
+            'Cache-Control': CACHE_CONTROL,
         },
     });
 }

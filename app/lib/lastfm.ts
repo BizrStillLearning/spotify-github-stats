@@ -19,9 +19,13 @@ export interface AlbumItem {
 
 const DEFAULT_USERNAME = 'Bizr86';
 
+const USER_AGENT =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const FETCH_TIMEOUT_MS = 8_000;
+
 const SCRAPE_HEADERS: HeadersInit = {
-    'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'User-Agent': USER_AGENT,
     'Accept-Language': 'en-US,en;q=0.9',
     Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
 };
@@ -83,10 +87,9 @@ async function imageToBase64(imageUrl: string | null): Promise<string | null> {
     if (!imageUrl) return null;
     try {
         const response = await fetch(imageUrl, {
-            headers: {
-                'User-Agent': SCRAPE_HEADERS['User-Agent' as keyof HeadersInit] as string,
-            },
+            headers: { 'User-Agent': USER_AGENT },
             cache: 'no-store',
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         });
         if (!response.ok) return null;
         const contentType = response.headers.get('content-type') || '';
@@ -103,6 +106,7 @@ async function fetchHtml(url: string): Promise<{ html: string | null; status: nu
         const res = await fetch(url, {
             headers: SCRAPE_HEADERS,
             cache: 'no-store',
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         });
         if (!res.ok) {
             console.error('[LastFM Scrape] Failed request', {
@@ -112,7 +116,12 @@ async function fetchHtml(url: string): Promise<{ html: string | null; status: nu
             });
             return { html: null, status: res.status };
         }
-        return { html: await res.text(), status: res.status };
+        const html = await res.text();
+        // A real Last.fm user page is hundreds of KB; a tiny body is an interstitial / block page.
+        if (!html.includes('chartlist') && !html.includes('grid-items')) {
+            console.warn(`[LastFM Scrape] ${url} returned no chart markup (${html.length} bytes)`);
+        }
+        return { html, status: res.status };
     } catch (err) {
         console.error('[LastFM Scrape] Error fetching request', { url, err });
         return { html: null, status: 0 };
@@ -214,9 +223,11 @@ export async function getRecentTracks(username?: string | null, limit = 5): Prom
             data: tracks,
             expiresAt: Date.now() + TRACK_CACHE_TTL_MS,
         });
+        return tracks.slice(0, limit);
     }
 
-    return tracks.slice(0, limit);
+    // Scrape failed or was blocked: serve the last good result (if any) instead of an empty card.
+    return (cached?.data ?? []).slice(0, limit);
 }
 
 export async function getNowPlaying(username?: string | null): Promise<TrackItem> {
@@ -357,7 +368,8 @@ export async function getTopAlbums(username?: string | null, limit = 6): Promise
             data: albums,
             expiresAt: Date.now() + ALBUM_CACHE_TTL_MS,
         });
+        return albums.slice(0, limit);
     }
 
-    return albums.slice(0, limit);
+    return (cached?.data ?? []).slice(0, limit);
 }
